@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/3Dmol/2.4.2/3Dmol-min.js"></script>
+  
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #f9f9f9;
+      padding: 20px;
+      text-align: center;
+    }
+    .container {
+      background: white;
+      max-width: 500px;
+      margin: 0 auto;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+    }
+    input {
+      width: 70%;
+      padding: 12px;
+      margin-bottom: 15px;
+      border: 2px solid #ddd;
+      border-radius: 6px;
+      font-size: 16px;
+    }
+    button {
+      background-color: #4285F4;
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      font-size: 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover { background-color: #357ae8; }
+    
+    /* 3D Viewer Container */
+    #viewer-container {
+      width: 100%;
+      height: 400px;
+      position: relative;
+      margin-top: 20px;
+      border: 1px solid #eee;
+      border-radius: 8px;
+      display: none; /* Hidden until loaded */
+      background-color: #fff;
+    }
+    
+    .result-box {
+      margin-top: 20px;
+      text-align: left;
+      display: none;
+      background: #f1f8ff;
+      padding: 15px;
+      border-radius: 8px;
+      border-left: 5px solid #4285F4;
+    }
+    .result-item { margin-bottom: 8px; font-size: 15px; }
+    .label { font-weight: bold; color: #555; }
+    .error { color: red; margin-top: 10px; font-size: 14px; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h2>🧪 3D Molecule Lab</h2>
+  <p style="font-size:0.9em; color:#666;">Enter a formula or name (e.g., CH4, Aspirin, Caffeine)</p>
+  
+  <input type="text" id="molInput" placeholder="Enter Formula (e.g. CCl4)" onkeydown="if(event.key==='Enter') analyzeMolecule()">
+  <br>
+  <button onclick="analyzeMolecule()">Generate 3D Model</button>
+
+  <div id="errorMsg" class="error"></div>
+
+  <div id="results" class="result-box">
+    <div class="result-item"><span class="label">Molecule:</span> <span id="resName"></span></div>
+    <div class="result-item"><span class="label">Predicted Shape:</span> <span id="resShape"></span></div>
+    <div class="result-item"><span class="label">Bond Angle:</span> <span id="resAngle"></span></div>
+    <div style="font-size: 0.8em; color: #666; margin-top:5px;">*Shape predictions are best for simple covalent molecules.</div>
+  </div>
+
+  <div id="viewer-container"></div>
+</div>
+
+<script>
+  // Simple VSEPR Logic for Text Prediction
+  const valenceMap = {
+    'H': 1, 'Li': 1, 'Be': 2, 'B': 3, 'C': 4, 'N': 5, 'O': 6, 'F': 7,
+    'Si': 4, 'P': 5, 'S': 6, 'Cl': 7, 'Br': 7, 'I': 7, 'Xe': 8
+  };
+
+  function predictVSEPR(formula) {
+    // This is a simplified predictor. 
+    // It tries to guess simple shapes based on atom counts for standard molecules.
+    // Real VSEPR calculation requires parsing connectivity, which is complex.
+    // We will use heuristics here for common student cases.
+    
+    // Clean inputs like "CH4" -> C:1, H:4
+    const regex = /([A-Z][a-z]?)([0-9]*)/g;
+    let match;
+    let atomCounts = {};
+    let totalAtoms = 0;
+    
+    while ((match = regex.exec(formula)) !== null) {
+      if(!match[1]) continue;
+      let count = match[2] ? parseInt(match[2]) : 1;
+      atomCounts[match[1]] = (atomCounts[match[1]] || 0) + count;
+      totalAtoms += count;
+    }
+    
+    // Heuristics
+    if (totalAtoms === 2) return { shape: "Linear", angle: "180°" };
+    if (atomCounts['C']===1 && atomCounts['O']===2) return { shape: "Linear", angle: "180°" }; // CO2
+    if (atomCounts['H']===2 && atomCounts['O']===1) return { shape: "Bent", angle: "104.5°" }; // H2O
+    if (atomCounts['S']===1 && atomCounts['O']===2) return { shape: "Bent", angle: "< 120°" }; // SO2
+    if (atomCounts['N']===1 && atomCounts['H']===3) return { shape: "Trigonal Pyramidal", angle: "107°" }; // NH3
+    if (atomCounts['B']===1 && atomCounts['F']===3) return { shape: "Trigonal Planar", angle: "120°" }; // BF3
+    if (atomCounts['C']===1 && totalAtoms===5) return { shape: "Tetrahedral", angle: "109.5°" }; // CH4, CCl4
+    if (atomCounts['P']===1 && atomCounts['Cl']===5) return { shape: "Trigonal Bipyramidal", angle: "90°, 120°" };
+    if (atomCounts['S']===1 && atomCounts['F']===6) return { shape: "Octahedral", angle: "90°" };
+    
+    return { shape: "See 3D Model", angle: "-" };
+  }
+
+  // Main Function
+  function analyzeMolecule() {
+    const input = document.getElementById('molInput').value.trim();
+    const errorDiv = document.getElementById('errorMsg');
+    const resDiv = document.getElementById('results');
+    const viewerDiv = document.getElementById('viewer-container');
+
+    if (!input) return;
+
+    // Reset UI
+    errorDiv.innerText = "Loading 3D Model...";
+    resDiv.style.display = "none";
+    viewerDiv.style.display = "block"; // Show container so 3Dmol can find dimensions
+    viewerDiv.innerHTML = ""; // Clear previous model
+
+    // 1. Run Text Prediction
+    const prediction = predictVSEPR(input);
+    document.getElementById('resName').innerText = input;
+    document.getElementById('resShape').innerText = prediction.shape;
+    document.getElementById('resAngle').innerText = prediction.angle;
+    resDiv.style.display = "block";
+
+    // 2. Fetch 3D Data from PubChem
+    // We request the SDF (Structure Data File) for the 3D conformer
+    const url = `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${input}/SDF?record_type=3d`;
+
+    fetch(url)
+      .then(response => {
+        if (!response.ok) throw new Error("Structure not found");
+        return response.text();
+      })
+      .then(sdfData => {
+        errorDiv.innerText = ""; // Clear loading message
+
+        // Initialize 3Dmol viewer
+        let viewer = $3Dmol.createViewer(viewerDiv, {
+          backgroundColor: 'white'
+        });
+
+        // Add the molecule data
+        viewer.addModel(sdfData, "sdf");
+
+        // Set Style: Stick + Sphere (Ball and Stick)
+        viewer.setStyle({}, { 
+          stick: { radius: 0.15 }, 
+          sphere: { scale: 0.3 } 
+        });
+
+        // Finish
+        viewer.zoomTo();
+        viewer.render();
+      })
+      .catch(err => {
+        console.error(err);
+        viewerDiv.style.display = "none";
+        errorDiv.innerText = "Could not find a 3D structure for this molecule. Try a standard chemical name or formula.";
+      });
+  }
+</script>
+
+</body>
+</html>
